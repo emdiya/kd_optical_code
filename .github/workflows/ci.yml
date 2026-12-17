@@ -1,0 +1,45 @@
+name: Flutter package validation
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        flutter: ["3.27.4", "stable"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        if: matrix.flutter == 'stable'
+        with:
+          channel: stable
+          cache: true
+      - uses: subosito/flutter-action@v2
+        if: matrix.flutter != 'stable'
+        with:
+          flutter-version: ${{ matrix.flutter }}
+          cache: true
+      - run: flutter pub get
+      - name: Format source for validation
+        run: dart format lib test example/lib
+      - run: flutter analyze --fatal-infos
+      - name: Tests and QR fixtures
+        run: KD_QR_FIXTURE_DIR="$RUNNER_TEMP/qr-fixtures" flutter test --coverage
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install pillow zxing-cpp
+      - run: python tool/check_decode.py "$RUNNER_TEMP/qr-fixtures"
+      - name: Build web example
+        working-directory: example
+        run: |
+          flutter pub get
+          flutter build web --release
+      - name: Publish dry run (never uploads)
+        if: matrix.flutter == 'stable'
+        run: flutter pub publish --dry-run
